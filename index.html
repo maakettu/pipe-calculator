@@ -73,7 +73,7 @@
       <h2>Configuration</h2>
       <div class="field">
         <label for="basisHeight"><span>Basis height</span><output id="heightOutput">250 mm</output></label>
-        <input id="basisHeight" type="range" min="1" max="789" step="1" value="250">
+        <input id="basisHeight" type="range" min="1" max="790" step="1" value="250">
         <div class="small">Measured vertically from the very bottom of the pipe. You can also drag the basis top edge in the drawing.</div>
       </div>
       <div class="field">
@@ -99,7 +99,7 @@
       <p class="footer">Fixed dimensions: internal diameter 790 mm; slab thickness 145 mm.</p>
     </section>
   </div>
-  <p class="footer">Model assumptions: circular internal pipe; horizontal flat top of the basis is a chord of the circle; slabs are vertical strips from that chord to the inner pipe wall. Slabs must fit within the circle and must not overlap.</p>
+  <p class="footer">Model assumptions: circular internal pipe; horizontal flat top of the basis is a chord of the circle; slabs are vertical strips from that chord to the inner pipe wall. Slabs may extend beyond the pipe edges and must not overlap one another.</p>
 </main>
 <script>
 (() => {
@@ -109,20 +109,24 @@
   const $ = id => document.getElementById(id);
   const fmt = n => Number(n).toLocaleString("en-US", {maximumFractionDigits:2});
   const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
-  const chordHalf = () => Math.sqrt(Math.max(0, 2*R*height-height*height));
+  const chordHalf = () => Math.sqrt(Math.max(0, R*R-(R-height)*(R-height)));
   const primitive = x => .5*(x*Math.sqrt(Math.max(0,R*R-x*x)) + R*R*Math.asin(clamp(x/R,-1,1)));
   const totalPipeArea = Math.PI*R*R;
   function basisArea() {
     return R*R*Math.acos(clamp((R-height)/R,-1,1)) - (R-height)*Math.sqrt(Math.max(0,2*R*height-height*height));
   }
   function slabArea(x) {
-    // Integral from x-T/2 to x+T/2 of (circle top - basis chord).
-    return primitive(x+T/2)-primitive(x-T/2)+(R-height)*T;
+    // Only the part of a slab above the basis chord and inside the pipe
+    // can displace water. Clip the slab's horizontal span to the chord.
+    const c=chordHalf();
+    const left=Math.max(-c,x-T/2), right=Math.min(c,x+T/2);
+    if(right<=left) return 0;
+    return primitive(right)-primitive(left)+(R-height)*(right-left);
   }
   function isValid() {
-    const c=chordHalf();
+    // Slabs are in front of the pipe and may extend beyond either side.
+    // They must only avoid overlapping one another.
     return positions.every(Number.isFinite) &&
-      positions.every(x => x-T/2 >= -c-1e-7 && x+T/2 <= c+1e-7) &&
       positions.every((x,i)=>positions.every((y,j)=>i===j || Math.abs(x-y)>=T-1e-7));
   }
   function svgSlabPath(x) {
@@ -135,7 +139,12 @@
   function renderDiagram() {
     const c=chordHalf(), baseY=R-height;
     // Bottom circular segment, with a draggable straight top edge.
-    $("basisShape").setAttribute("d",`M ${400-c} ${400+baseY} L ${400+c} ${400+baseY} A ${R} ${R} 0 0 1 ${400-c} ${400+baseY} Z`);
+    if(height>=2*R) {
+      // At maximum height the basis fills the entire pipe.
+      $("basisShape").setAttribute("d",`M 400 5 A ${R} ${R} 0 1 1 400 795 A ${R} ${R} 0 1 1 400 5 Z`);
+    } else {
+      $("basisShape").setAttribute("d",`M ${400-c} ${400+baseY} L ${400+c} ${400+baseY} A ${R} ${R} 0 0 1 ${400-c} ${400+baseY} Z`);
+    }
     const group=$("slabs"); group.innerHTML="";
     positions.forEach((x,i)=>{
       const path=document.createElementNS("http://www.w3.org/2000/svg","path");
@@ -169,8 +178,7 @@
       remove.addEventListener("click",()=>{positions.splice(i,1);update();});
       row.append(left,remove); root.append(row);
     });
-    const c=chordHalf();
-    $("addSlab").disabled=!Array.from({length:Math.max(0,Math.floor(2*c)+1)},(_,i)=>-c+i)
+    $("addSlab").disabled=!Array.from({length:801},(_,i)=>-400+i)
       .some(x=>positions.every(p=>Number.isFinite(p)&&Math.abs(p-x)>=T));
   }
   function update() {
@@ -189,16 +197,15 @@
       $("copyResults").disabled=false;
     } else {
       $("waterArea").textContent="—"; $("slabArea").textContent="—";
-      $("validation").innerHTML='<div class="warning">Invalid configuration. Each slab must fit entirely inside the circular opening at the basis level, and slabs must not overlap. Adjust the positions or basis height.</div>';
+      $("validation").innerHTML='<div class="warning">Invalid configuration. Slabs must not overlap one another.</div>';
       $("copyResults").disabled=true;
     }
     renderDiagram(); renderControls();
   }
   $("basisHeight").addEventListener("input",e=>{height=Number(e.target.value);update();});
   $("addSlab").addEventListener("click",()=>{
-    const c=chordHalf();
-    for(let x=Math.ceil(-c);x<=Math.floor(c);x++) {
-      if(x-T/2>=-c && x+T/2<=c && positions.every(p=>Number.isFinite(p)&&Math.abs(p-x)>=T)) {
+    for(let x=-400;x<=400;x++) {
+      if(positions.every(p=>Number.isFinite(p)&&Math.abs(p-x)>=T)) {
         positions.push(x);update();return;
       }
     }
@@ -237,12 +244,12 @@
     const pt=pointerToSvg(event);
     if(drag.kind==="basis") {
       // SVG y increases downward; basis height increases as its chord moves up.
-      const newH=clamp(Math.round(R-(pt.y-400)),1,789);
+      const newH=clamp(Math.round(R-(pt.y-400)),1,790);
       height=newH; $("basisHeight").value=String(height); update();
       return;
     }
-    const i=drag.index, c=chordHalf();
-    const low=-c+T/2, high=c-T/2;
+    const i=drag.index;
+    const low=-400, high=400;
     let x=clamp(pt.x-400,low,high);
     const others=positions.filter((_,j)=>j!==i && Number.isFinite(positions[j]));
     for(const other of others) {
