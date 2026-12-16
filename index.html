@@ -47,14 +47,15 @@
 <body>
 <main>
   <h1>Pipe configuration calculator</h1>
-  <p class="intro">Drag the slabs horizontally and the basis top vertically. Results update instantly.</p>
+  <p class="intro">Drag the slabs horizontally and the basis top and water surface vertically. Results update instantly.</p>
   <div class="layout">
     <section class="card">
       <h2>Pipe cross-section</h2>
       <div class="drawing-wrap">
         <svg id="diagram" viewBox="0 -420 800 1220" role="img" aria-label="Circular pipe cross-section with blue water, grey bottom basis and adjustable vertical slabs">
           <defs><clipPath id="pipeClip"><circle cx="400" cy="400" r="395"/></clipPath></defs>
-          <circle cx="400" cy="400" r="395" fill="#1745ff"/>
+          <circle cx="400" cy="400" r="395" fill="#fff"/>
+          <rect id="waterRect" x="0" y="5" width="800" height="1200" fill="#1745ff" clip-path="url(#pipeClip)"/>
           <path id="basisShape" fill="#777" stroke="#111" stroke-width="4"/>
           <circle cx="400" cy="400" r="395" fill="none" stroke="#111" stroke-width="6"/>
           <g id="slabs"></g>
@@ -63,10 +64,11 @@
       </div>
       <div class="legend">
         <span><i class="dot" style="background:#1745ff"></i>Water</span>
+        <span><i class="dot" style="background:#fff;border:1px solid #999"></i>Empty (above water)</span>
         <span><i class="dot" style="background:#ccc"></i>Slabs</span>
         <span><i class="dot" style="background:#777"></i>Basis</span>
       </div>
-      <p class="hint">Slabs are shown in front of the pipe and extend above it (illustrative height). Drag slabs horizontally. Drag the dark basis top edge vertically, or use the height slider.</p>
+      <p class="hint">Slabs are shown in front of the pipe and extend above it (illustrative height). Drag slabs horizontally. Drag the dark basis top edge or the water surface vertically, or use the sliders. If the two coincide, the basis handle sits on top; use the water slider to raise the water.</p>
     </section>
 
     <section class="card">
@@ -75,6 +77,11 @@
         <label for="basisHeight"><span>Basis height</span><output id="heightOutput">250 mm</output></label>
         <input id="basisHeight" type="range" min="1" max="790" step="1" value="250">
         <div class="small">Measured vertically from the very bottom of the pipe. You can also drag the basis top edge in the drawing.</div>
+      </div>
+      <div class="field">
+        <label for="waterHeight"><span>Water height</span><output id="waterHeightOutput">500 mm</output></label>
+        <input id="waterHeight" type="range" min="1" max="790" step="1" value="500">
+        <div class="small">Water surface level, measured from the very bottom of the pipe. Never lower than the basis height (raising the basis pushes the water up with it).</div>
       </div>
       <div class="field">
         <label><span>Slabs</span><span id="slabCount">4 slabs</span></label>
@@ -88,32 +95,37 @@
       <div id="validation" aria-live="polite"></div>
       <div class="results">
         <div class="result"><div class="name">Water-flow area</div><div class="value" id="waterArea">—</div><div class="unit">mm²</div></div>
+        <div class="result"><div class="name">Total flow area (water + empty)</div><div class="value" id="totalFlowArea">—</div><div class="unit">mm²</div></div>
         <div class="result"><div class="name">Basis width</div><div class="value" id="basisWidth">—</div><div class="unit">mm</div></div>
       </div>
       <div class="breakdown">
         <div><span>Total pipe area</span><strong id="pipeArea">— mm²</strong></div>
         <div><span>Basis area</span><strong id="basisArea">— mm²</strong></div>
         <div><span>Total slab area</span><strong id="slabArea">— mm²</strong></div>
+        <div><span>Empty space above water</span><strong id="emptyArea">— mm²</strong></div>
       </div>
       <div class="actions"><button id="copyResults" type="button">Copy results</button></div>
       <p class="footer">Fixed dimensions: internal diameter 790 mm; slab thickness 145 mm.</p>
     </section>
   </div>
-  <p class="footer">Model assumptions: circular internal pipe; horizontal flat top of the basis is a chord of the circle; slabs are vertical strips from that chord to the inner pipe wall. Slabs may extend beyond the pipe edges and must not overlap one another.</p>
+  <p class="footer">Model assumptions: horizontal water surface, never below the top of the basis; slabs only displace water below the water surface; circular internal pipe; horizontal flat top of the basis is a chord of the circle; slabs are vertical strips from that chord to the inner pipe wall. Slabs may extend beyond the pipe edges and must not overlap one another.</p>
 </main>
 <script>
 (() => {
   "use strict";
   const R = 395, T = 145, DEFAULTS = [-260, -87, 87, 260];
-  let height = 250, positions = [...DEFAULTS];
+  let height = 250, waterHeight = 500, positions = [...DEFAULTS];
   const $ = id => document.getElementById(id);
   const fmt = n => Number(n).toLocaleString("en-US", {maximumFractionDigits:2});
   const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
   const chordHalf = () => Math.sqrt(Math.max(0, R*R-(R-height)*(R-height)));
   const primitive = x => .5*(x*Math.sqrt(Math.max(0,R*R-x*x)) + R*R*Math.asin(clamp(x/R,-1,1)));
   const totalPipeArea = Math.PI*R*R;
+  function segmentArea(h) {
+    return R*R*Math.acos(clamp((R-h)/R,-1,1)) - (R-h)*Math.sqrt(Math.max(0,2*R*h-h*h));
+  }
   function basisArea() {
-    return R*R*Math.acos(clamp((R-height)/R,-1,1)) - (R-height)*Math.sqrt(Math.max(0,2*R*height-height*height));
+    return segmentArea(height);
   }
   function slabArea(x) {
     // Only the part of a slab above the basis chord and inside the pipe
@@ -122,6 +134,27 @@
     const left=Math.max(-c,x-T/2), right=Math.min(c,x+T/2);
     if(right<=left) return 0;
     return primitive(right)-primitive(left)+(R-height)*(right-left);
+  }
+  function topIntegral(a,b) {
+    // Integral of min(circle top, water level) over [a,b].
+    const yw=waterHeight-R;
+    if(yw>=R) return primitive(b)-primitive(a);
+    const xw=yw<=0?R:Math.sqrt(R*R-yw*yw);
+    const m1=Math.max(a,-xw), m2=Math.min(b,xw);
+    let t=m2>m1?yw*(m2-m1):0;
+    if(a<-xw) t+=primitive(Math.min(b,-xw))-primitive(a);
+    if(b>xw) t+=primitive(b)-primitive(Math.max(a,xw));
+    return t;
+  }
+  function slabWaterArea(x) {
+    // Part of a slab that is below the water surface (displaces water).
+    const c=chordHalf();
+    const left=Math.max(-c,x-T/2), right=Math.min(c,x+T/2);
+    if(right<=left) return 0;
+    return Math.max(0,topIntegral(left,right)+(R-height)*(right-left));
+  }
+  function waterAreaValue() {
+    return Math.max(0,segmentArea(waterHeight)-basisArea()-positions.reduce((s,x)=>s+slabWaterArea(x),0));
   }
   function isValid() {
     // Slabs are in front of the pipe and may extend beyond either side.
@@ -138,6 +171,7 @@
   }
   function renderDiagram() {
     const c=chordHalf(), baseY=R-height;
+    $("waterRect").setAttribute("y",400+R-waterHeight);
     // Bottom circular segment, with a draggable straight top edge.
     if(height>=2*R) {
       // At maximum height the basis fills the entire pipe.
@@ -159,6 +193,15 @@
       path.addEventListener("pointerdown",startSlabDrag);
       group.appendChild(path);
     });
+    // Draggable water surface (drawn first so the basis handle sits on top).
+    const cw=Math.sqrt(Math.max(0,R*R-(R-waterHeight)*(R-waterHeight)));
+    const wh=document.createElementNS("http://www.w3.org/2000/svg","line");
+    wh.setAttribute("x1",400-cw); wh.setAttribute("x2",400+cw);
+    wh.setAttribute("y1",400+R-waterHeight); wh.setAttribute("y2",400+R-waterHeight);
+    wh.setAttribute("stroke","#0a1f80"); wh.setAttribute("stroke-width","10");
+    wh.setAttribute("stroke-linecap","round"); wh.style.cursor="ns-resize";
+    wh.addEventListener("pointerdown",startWaterDrag);
+    group.appendChild(wh);
     // Highlight the basis top as a separate draggable handle.
     const handle=document.createElementNS("http://www.w3.org/2000/svg","line");
     handle.setAttribute("x1",400-c); handle.setAttribute("x2",400+c);
@@ -187,7 +230,10 @@
       .some(x=>positions.every(p=>Number.isFinite(p)&&Math.abs(p-x)>=T));
   }
   function update() {
+    waterHeight=Math.max(waterHeight,height);
     $("heightOutput").textContent=`${height} mm`;
+    $("waterHeightOutput").textContent=`${waterHeight} mm`;
+    $("waterHeight").min=String(height); $("waterHeight").value=String(waterHeight);
     const c=chordHalf(), bw=2*c, ba=basisArea(), valid=isValid();
     $("basisWidth").textContent=fmt(bw);
     $("pipeArea").textContent=`${fmt(totalPipeArea)} mm²`;
@@ -195,19 +241,22 @@
     $("validation").innerHTML="";
     if(valid) {
       const sa=positions.reduce((sum,x)=>sum+slabArea(x),0);
-      const wa=totalPipeArea-ba-sa;
+      const wa=waterAreaValue(), tfa=totalPipeArea-ba-sa;
       $("waterArea").textContent=fmt(wa);
       $("slabArea").textContent=`${fmt(sa)} mm²`;
+      $("totalFlowArea").textContent=fmt(tfa);
+      $("emptyArea").textContent=`${fmt(Math.max(0,tfa-wa))} mm²`;
       $("validation").innerHTML='<div class="ok">✓ Valid configuration — all slabs fit and do not overlap.</div>';
       $("copyResults").disabled=false;
     } else {
-      $("waterArea").textContent="—"; $("slabArea").textContent="—";
+      $("waterArea").textContent="—"; $("slabArea").textContent="—"; $("totalFlowArea").textContent="—"; $("emptyArea").textContent="—";
       $("validation").innerHTML='<div class="warning">Invalid configuration. Slabs must not overlap one another.</div>';
       $("copyResults").disabled=true;
     }
     renderDiagram(); renderControls();
   }
-  $("basisHeight").addEventListener("input",e=>{height=Number(e.target.value);update();});
+  $("basisHeight").addEventListener("input",e=>{height=Number(e.target.value);waterHeight=Math.max(waterHeight,height);update();});
+  $("waterHeight").addEventListener("input",e=>{waterHeight=Math.max(Number(e.target.value),height);update();});
   $("addSlab").addEventListener("click",()=>{
     for(let x=-400;x<=400;x++) {
       if(positions.every(p=>Number.isFinite(p)&&Math.abs(p-x)>=T)) {
@@ -219,7 +268,7 @@
   $("copyResults").addEventListener("click",async()=>{
     if(!isValid())return;
     const c=chordHalf(), ba=basisArea(), sa=positions.reduce((s,x)=>s+slabArea(x),0);
-    const text=`Pipe diameter: 790 mm\nSlab thickness: 145 mm\nBasis height: ${height} mm\nBasis width: ${fmt(2*c)} mm\nSlab positions: ${positions.join(", ")} mm\nWater area: ${fmt(totalPipeArea-ba-sa)} mm²`;
+    const text=`Pipe diameter: 790 mm\nSlab thickness: 145 mm\nBasis height: ${height} mm\nBasis width: ${fmt(2*c)} mm\nSlab positions: ${positions.join(", ")} mm\nWater height: ${waterHeight} mm\nWater-flow area: ${fmt(waterAreaValue())} mm²\nTotal flow area: ${fmt(totalPipeArea-ba-sa)} mm²`;
     try { await navigator.clipboard.writeText(text); $("copyResults").textContent="Copied!"; setTimeout(()=> $("copyResults").textContent="Copy results",1400); }
     catch { window.prompt("Copy your results:",text); }
   });
@@ -238,6 +287,12 @@
     window.addEventListener("pointermove",moveDrag);
     window.addEventListener("pointerup",endDrag,{once:true});
   }
+  function startWaterDrag(event) {
+    event.preventDefault();
+    drag={kind:"water"};
+    window.addEventListener("pointermove",moveDrag);
+    window.addEventListener("pointerup",endDrag,{once:true});
+  }
   function startBasisDrag(event) {
     event.preventDefault();
     drag={kind:"basis"};
@@ -247,10 +302,14 @@
   function moveDrag(event) {
     if(!drag)return;
     const pt=pointerToSvg(event);
+    if(drag.kind==="water") {
+      waterHeight=clamp(Math.round(R-(pt.y-400)),height,790);
+      update(); return;
+    }
     if(drag.kind==="basis") {
       // SVG y increases downward; basis height increases as its chord moves up.
       const newH=clamp(Math.round(R-(pt.y-400)),1,790);
-      height=newH; $("basisHeight").value=String(height); update();
+      height=newH; waterHeight=Math.max(waterHeight,height); $("basisHeight").value=String(height); update();
       return;
     }
     const i=drag.index;
