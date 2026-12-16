@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>Pipe Configuration Calculator</title>
+  <style>
+    :root { color-scheme: light; --ink:#172033; --muted:#667085; --line:#dce2eb; --panel:#fff; --blue:#1745ff; --basis:#777; --slab:#ccc; --bg:#f5f7fb; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    main { max-width:1050px; margin:32px auto; padding:0 18px 48px; }
+    h1 { font-size:clamp(1.6rem,3vw,2.2rem); margin:0 0 6px; }
+    .intro { color:var(--muted); margin:0 0 22px; }
+    .layout { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(290px,.9fr); gap:18px; align-items:start; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; box-shadow:0 4px 18px #1720330a; }
+    .card h2 { font-size:1.05rem; margin:0 0 14px; }
+    .drawing-wrap { background:#f8faff; border-radius:12px; padding:8px; }
+    svg { display:block; width:100%; height:auto; touch-action:none; }
+    .legend { display:flex; flex-wrap:wrap; gap:16px; color:var(--muted); font-size:.85rem; margin:12px 4px 0; }
+    .dot { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+    .field { margin:15px 0; }
+    label { display:flex; justify-content:space-between; gap:12px; font-weight:600; margin-bottom:7px; }
+    input[type=range] { width:100%; accent-color:var(--blue); }
+    input[type=number] { width:115px; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+    .hint,.small { color:var(--muted); font-size:.85rem; }
+    .slab-row { display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--line); border-radius:10px; padding:10px; margin:9px 0; }
+    .slab-row label { display:block; margin:0 0 5px; font-size:.9rem; }
+    button { border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--ink); padding:9px 12px; font:600 .92rem system-ui; cursor:pointer; }
+    button:hover { background:#f2f5fa; }
+    button.primary { background:var(--blue); color:white; border-color:var(--blue); }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .results { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
+    .result { background:#f3f6fb; border-radius:12px; padding:13px; min-width:0; }
+    .result .name { color:var(--muted); font-size:.82rem; }
+    .result .value { font-size:clamp(1.15rem,2.8vw,1.55rem); font-weight:750; overflow-wrap:anywhere; margin-top:4px; }
+    .result .unit { color:var(--muted); font-size:.8rem; }
+    .breakdown { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
+    .breakdown div { display:flex; justify-content:space-between; gap:12px; margin:7px 0; font-size:.9rem; }
+    .warning { background:#fff3e8; color:#8a3c00; border:1px solid #ffd3ad; padding:11px 12px; border-radius:10px; margin-top:12px; font-size:.9rem; }
+    .ok { color:#147447; font-size:.88rem; margin-top:10px; }
+    .footer { color:var(--muted); font-size:.82rem; margin-top:18px; }
+    @media(max-width:760px) { main { margin:20px auto; } .layout { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Pipe configuration calculator</h1>
+  <p class="intro">Adjust the bottom circular-segment basis and drag slabs horizontally. Results update instantly.</p>
+  <div class="layout">
+    <section class="card">
+      <h2>Pipe cross-section</h2>
+      <div class="drawing-wrap">
+        <svg id="diagram" viewBox="0 0 800 800" role="img" aria-label="Circular pipe cross-section with blue water, grey bottom basis and adjustable vertical slabs">
+          <defs><clipPath id="pipeClip"><circle cx="400" cy="400" r="395"/></clipPath></defs>
+          <g clip-path="url(#pipeClip)">
+            <circle cx="400" cy="400" r="395" fill="#1745ff"/>
+            <path id="basisShape" fill="#777" stroke="#111" stroke-width="4"/>
+            <g id="slabs"></g>
+          </g>
+          <circle cx="400" cy="400" r="395" fill="none" stroke="#111" stroke-width="6"/>
+          <line x1="400" y1="5" x2="400" y2="795" stroke="#ffffff70" stroke-dasharray="7 8" stroke-width="2"/>
+        </svg>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#1745ff"></i>Water</span>
+        <span><i class="dot" style="background:#ccc"></i>Slabs</span>
+        <span><i class="dot" style="background:#777"></i>Basis</span>
+      </div>
+      <p class="hint">Drag a slab left or right to reposition it. You can also enter exact centre positions in the controls.</p>
+    </section>
+
+    <section class="card">
+      <h2>Configuration</h2>
+      <div class="field">
+        <label for="basisHeight"><span>Basis height</span><output id="heightOutput">250 mm</output></label>
+        <input id="basisHeight" type="range" min="1" max="789" step="1" value="250">
+        <div class="small">Measured vertically from the very bottom of the pipe.</div>
+      </div>
+      <div class="field">
+        <label><span>Slabs</span><span id="slabCount">4 slabs</span></label>
+        <div id="slabControls"></div>
+        <div class="actions">
+          <button id="addSlab" class="primary" type="button">+ Add slab</button>
+          <button id="resetSlabs" type="button">Reset positions</button>
+        </div>
+        <p class="small">Each slab is 145 mm thick. Position is its horizontal centre, measured from the pipe centre (negative = left).</p>
+      </div>
+      <div id="validation" aria-live="polite"></div>
+      <div class="results">
+        <div class="result"><div class="name">Water-flow area</div><div class="value" id="waterArea">—</div><div class="unit">mm²</div></div>
+        <div class="result"><div class="name">Basis width</div><div class="value" id="basisWidth">—</div><div class="unit">mm</div></div>
+      </div>
+      <div class="breakdown">
+        <div><span>Total pipe area</span><strong id="pipeArea">— mm²</strong></div>
+        <div><span>Basis area</span><strong id="basisArea">— mm²</strong></div>
+        <div><span>Total slab area</span><strong id="slabArea">— mm²</strong></div>
+      </div>
+      <div class="actions"><button id="copyResults" type="button">Copy results</button></div>
+      <p class="footer">Fixed dimensions: internal diameter 790 mm; slab thickness 145 mm.</p>
+    </section>
+  </div>
+  <p class="footer">Model assumptions: circular internal pipe; horizontal flat top of the basis is a chord of the circle; slabs are vertical strips from that chord to the inner pipe wall. Slabs must fit within the circle and must not overlap.</p>
+</main>
+<script>
+(() => {
+  "use strict";
+  const R = 395, T = 145, DEFAULTS = [-260, -87, 87, 260];
+  let height = 250, positions = [...DEFAULTS];
+  const $ = id => document.getElementById(id);
+  const fmt = n => Number(n).toLocaleString("en-US", {maximumFractionDigits:2});
+  const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
+  const chordHalf = () => Math.sqrt(Math.max(0, 2*R*height-height*height));
+  const primitive = x => .5*(x*Math.sqrt(Math.max(0,R*R-x*x)) + R*R*Math.asin(clamp(x/R,-1,1)));
+  const totalPipeArea = Math.PI*R*R;
+  function basisArea() {
+    return R*R*Math.acos(clamp((R-height)/R,-1,1)) - (R-height)*Math.sqrt(Math.max(0,2*R*height-height*height));
+  }
+  function slabArea(x) {
+    // Integral from x-T/2 to x+T/2 of (circle top - basis chord).
+    return primitive(x+T/2)-primitive(x-T/2)+(R-height)*T;
+  }
+  function isValid() {
+    const c=chordHalf();
+    return positions.every(Number.isFinite) &&
+      positions.every(x => x-T/2 >= -c-1e-7 && x+T/2 <= c+1e-7) &&
+      positions.every((x,i)=>positions.every((y,j)=>i===j || Math.abs(x-y)>=T-1e-7));
+  }
+  function svgSlabPath(x) {
+    const left=x-T/2, right=x+T/2, baseY=R-height;
+    const topAt=v=>Math.sqrt(Math.max(0,R*R-v*v));
+    // SVG y increases downward; pipe centre is (400,400).
+    const p0=`M ${400+left} ${400+baseY} L ${400+right} ${400+baseY} L ${400+right} ${400-topAt(right)}`;
+    const p1=` A ${R} ${R} 0 0 0 ${400+left} ${400-topAt(left)} Z`;
+    return p0+p1;
+  }
+  function renderDiagram() {
+    const c=chordHalf(), baseY=R-height;
+    $("basisShape").setAttribute("d",`M ${400-c} ${400+baseY} L ${400+c} ${400+baseY} A ${R} ${R} 0 0 1 ${400-c} ${400+baseY} Z`);
+    const group=$("slabs"); group.innerHTML="";
+    positions.forEach((x,i)=>{
+      const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+      path.setAttribute("d",svgSlabPath(x)); path.setAttribute("fill","#ccc");
+      path.setAttribute("stroke","#111"); path.setAttribute("stroke-width","4");
+      path.dataset.index=i; path.style.cursor="ew-resize";
+      path.addEventListener("pointerdown",startDrag);
+      group.appendChild(path);
+    });
+  }
+  function renderControls() {
+    $("slabCount").textContent=`${positions.length} slab${positions.length===1?"":"s"}`;
+    const root=$("slabControls"); root.innerHTML="";
+    positions.forEach((x,i)=>{
+      const row=document.createElement("div"); row.className="slab-row";
+      const left=document.createElement("div"); left.style.flex="1";
+      const label=document.createElement("label"); label.textContent=`Slab ${i+1} centre position`;
+      const input=document.createElement("input"); input.type="number"; input.step="1"; input.value=Number.isFinite(x)?x:"";
+      input.setAttribute("aria-label",`Slab ${i+1} centre position in millimetres`);
+      input.addEventListener("change",()=>{positions[i]=input.value.trim()===""?NaN:Number(input.value); update();});
+      left.append(label,input);
+      const remove=document.createElement("button"); remove.type="button"; remove.textContent="Remove";
+      remove.addEventListener("click",()=>{positions.splice(i,1);update();});
+      row.append(left,remove); root.append(row);
+    });
+    const c=chordHalf();
+    $("addSlab").disabled=!Array.from({length:Math.max(0,Math.floor(2*c)+1)},(_,i)=>-c+i)
+      .some(x=>positions.every(p=>Number.isFinite(p)&&Math.abs(p-x)>=T));
+  }
+  function update() {
+    $("heightOutput").textContent=`${height} mm`;
+    const c=chordHalf(), bw=2*c, ba=basisArea(), valid=isValid();
+    $("basisWidth").textContent=fmt(bw);
+    $("pipeArea").textContent=`${fmt(totalPipeArea)} mm²`;
+    $("basisArea").textContent=`${fmt(ba)} mm²`;
+    $("validation").innerHTML="";
+    if(valid) {
+      const sa=positions.reduce((sum,x)=>sum+slabArea(x),0);
+      const wa=totalPipeArea-ba-sa;
+      $("waterArea").textContent=fmt(wa);
+      $("slabArea").textContent=`${fmt(sa)} mm²`;
+      $("validation").innerHTML='<div class="ok">✓ Valid configuration — all slabs fit and do not overlap.</div>';
+      $("copyResults").disabled=false;
+    } else {
+      $("waterArea").textContent="—"; $("slabArea").textContent="—";
+      $("validation").innerHTML='<div class="warning">Invalid configuration. Each slab must fit entirely inside the circular opening at the basis level, and slabs must not overlap. Adjust the positions or basis height.</div>';
+      $("copyResults").disabled=true;
+    }
+    renderDiagram(); renderControls();
+  }
+  $("basisHeight").addEventListener("input",e=>{height=Number(e.target.value);update();});
+  $("addSlab").addEventListener("click",()=>{
+    const c=chordHalf();
+    for(let x=Math.ceil(-c);x<=Math.floor(c);x++) {
+      if(x-T/2>=-c && x+T/2<=c && positions.every(p=>Number.isFinite(p)&&Math.abs(p-x)>=T)) {
+        positions.push(x);update();return;
+      }
+    }
+  });
+  $("resetSlabs").addEventListener("click",()=>{positions=[...DEFAULTS];update();});
+  $("copyResults").addEventListener("click",async()=>{
+    if(!isValid())return;
+    const c=chordHalf(), ba=basisArea(), sa=positions.reduce((s,x)=>s+slabArea(x),0);
+    const text=`Pipe diameter: 790 mm\nSlab thickness: 145 mm\nBasis height: ${height} mm\nBasis width: ${fmt(2*c)} mm\nSlab positions: ${positions.join(", ")} mm\nWater area: ${fmt(totalPipeArea-ba-sa)} mm²`;
+    try { await navigator.clipboard.writeText(text); $("copyResults").textContent="Copied!"; setTimeout(()=> $("copyResults").textContent="Copy results",1400); }
+    catch { window.prompt("Copy your results:",text); }
+  });
+
+  // Pointer-based drag interaction, including touch screens.
+  let drag=null;
+  function pointerToSvgX(event) {
+    const svg=$("diagram"), point=svg.createSVGPoint();
+    point.x=event.clientX; point.y=event.clientY;
+    return point.matrixTransform(svg.getScreenCTM().inverse()).x-400;
+  }
+  function startDrag(event) {
+    event.preventDefault();
+    const i=Number(event.currentTarget.dataset.index);
+    drag={index:i, pointerId:event.pointerId};
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    window.addEventListener("pointermove",moveDrag);
+    window.addEventListener("pointerup",endDrag,{once:true});
+  }
+  function moveDrag(event) {
+    if(!drag)return;
+    const i=drag.index, c=chordHalf();
+    const low=-c+T/2, high=c-T/2;
+    let x=clamp(pointerToSvgX(event),low,high);
+    const others=positions.filter((_,j)=>j!==i && Number.isFinite(positions[j]));
+    // Keep a dragged slab from overlapping its neighbours.
+    for(const other of others) {
+      if(Math.abs(x-other)<T) x = x<other ? other-T : other+T;
+    }
+    x=clamp(x,low,high);
+    if(others.every(other=>Math.abs(x-other)>=T-1e-7)) {
+      positions[i]=Math.round(x); update();
+    }
+  }
+  function endDrag() { drag=null; window.removeEventListener("pointermove",moveDrag); }
+  update();
+})();
+</script>
+</body>
+</html>
