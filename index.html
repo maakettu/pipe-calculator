@@ -143,7 +143,12 @@
       // At maximum height the basis fills the entire pipe.
       $("basisShape").setAttribute("d",`M 400 5 A ${R} ${R} 0 1 1 400 795 A ${R} ${R} 0 1 1 400 5 Z`);
     } else {
-      $("basisShape").setAttribute("d",`M ${400-c} ${400+baseY} L ${400+c} ${400+baseY} A ${R} ${R} 0 0 1 ${400-c} ${400+baseY} Z`);
+      // Below the circle's centre, the basis is the minor bottom segment.
+      // Above the centre, it is the major segment (most of the circle).
+      // Switch SVG's large-arc flag so the fill follows the lower perimeter
+      // rather than incorrectly drawing a semicircle/minor arc.
+      const largeArc = height > R ? 1 : 0;
+      $("basisShape").setAttribute("d",`M ${400-c} ${400+baseY} L ${400+c} ${400+baseY} A ${R} ${R} 0 ${largeArc} 1 ${400-c} ${400+baseY} Z`);
     }
     const group=$("slabs"); group.innerHTML="";
     positions.forEach((x,i)=>{
