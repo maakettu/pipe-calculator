@@ -47,19 +47,17 @@
 <body>
 <main>
   <h1>Pipe configuration calculator</h1>
-  <p class="intro">Adjust the bottom circular-segment basis and drag slabs horizontally. Results update instantly.</p>
+  <p class="intro">Drag the slabs horizontally and the basis top vertically. Results update instantly.</p>
   <div class="layout">
     <section class="card">
       <h2>Pipe cross-section</h2>
       <div class="drawing-wrap">
-        <svg id="diagram" viewBox="0 0 800 800" role="img" aria-label="Circular pipe cross-section with blue water, grey bottom basis and adjustable vertical slabs">
+        <svg id="diagram" viewBox="0 -420 800 1220" role="img" aria-label="Circular pipe cross-section with blue water, grey bottom basis and adjustable vertical slabs">
           <defs><clipPath id="pipeClip"><circle cx="400" cy="400" r="395"/></clipPath></defs>
-          <g clip-path="url(#pipeClip)">
-            <circle cx="400" cy="400" r="395" fill="#1745ff"/>
-            <path id="basisShape" fill="#777" stroke="#111" stroke-width="4"/>
-            <g id="slabs"></g>
-          </g>
+          <circle cx="400" cy="400" r="395" fill="#1745ff"/>
+          <path id="basisShape" fill="#777" stroke="#111" stroke-width="4"/>
           <circle cx="400" cy="400" r="395" fill="none" stroke="#111" stroke-width="6"/>
+          <g id="slabs"></g>
           <line x1="400" y1="5" x2="400" y2="795" stroke="#ffffff70" stroke-dasharray="7 8" stroke-width="2"/>
         </svg>
       </div>
@@ -68,7 +66,7 @@
         <span><i class="dot" style="background:#ccc"></i>Slabs</span>
         <span><i class="dot" style="background:#777"></i>Basis</span>
       </div>
-      <p class="hint">Drag a slab left or right to reposition it. You can also enter exact centre positions in the controls.</p>
+      <p class="hint">Slabs are shown in front of the pipe and extend above it (illustrative height). Drag slabs horizontally. Drag the dark basis top edge vertically, or use the height slider.</p>
     </section>
 
     <section class="card">
@@ -76,7 +74,7 @@
       <div class="field">
         <label for="basisHeight"><span>Basis height</span><output id="heightOutput">250 mm</output></label>
         <input id="basisHeight" type="range" min="1" max="789" step="1" value="250">
-        <div class="small">Measured vertically from the very bottom of the pipe.</div>
+        <div class="small">Measured vertically from the very bottom of the pipe. You can also drag the basis top edge in the drawing.</div>
       </div>
       <div class="field">
         <label><span>Slabs</span><span id="slabCount">4 slabs</span></label>
@@ -128,15 +126,15 @@
       positions.every((x,i)=>positions.every((y,j)=>i===j || Math.abs(x-y)>=T-1e-7));
   }
   function svgSlabPath(x) {
+    // Slabs are foreground baffles: they continue above the pipe.
+    // Their visible height is illustrative (approximately 2 pipe diameters).
     const left=x-T/2, right=x+T/2, baseY=R-height;
-    const topAt=v=>Math.sqrt(Math.max(0,R*R-v*v));
-    // SVG y increases downward; pipe centre is (400,400).
-    const p0=`M ${400+left} ${400+baseY} L ${400+right} ${400+baseY} L ${400+right} ${400-topAt(right)}`;
-    const p1=` A ${R} ${R} 0 0 0 ${400+left} ${400-topAt(left)} Z`;
-    return p0+p1;
+    const topY=-R*1.9;
+    return `M ${400+left} ${400+baseY} L ${400+right} ${400+baseY} L ${400+right} ${400+topY} L ${400+left} ${400+topY} Z`;
   }
   function renderDiagram() {
     const c=chordHalf(), baseY=R-height;
+    // Bottom circular segment, with a draggable straight top edge.
     $("basisShape").setAttribute("d",`M ${400-c} ${400+baseY} L ${400+c} ${400+baseY} A ${R} ${R} 0 0 1 ${400-c} ${400+baseY} Z`);
     const group=$("slabs"); group.innerHTML="";
     positions.forEach((x,i)=>{
@@ -144,9 +142,17 @@
       path.setAttribute("d",svgSlabPath(x)); path.setAttribute("fill","#ccc");
       path.setAttribute("stroke","#111"); path.setAttribute("stroke-width","4");
       path.dataset.index=i; path.style.cursor="ew-resize";
-      path.addEventListener("pointerdown",startDrag);
+      path.addEventListener("pointerdown",startSlabDrag);
       group.appendChild(path);
     });
+    // Highlight the basis top as a separate draggable handle.
+    const handle=document.createElementNS("http://www.w3.org/2000/svg","line");
+    handle.setAttribute("x1",400-c); handle.setAttribute("x2",400+c);
+    handle.setAttribute("y1",400+baseY); handle.setAttribute("y2",400+baseY);
+    handle.setAttribute("stroke","#222"); handle.setAttribute("stroke-width","12");
+    handle.setAttribute("stroke-linecap","round"); handle.style.cursor="ns-resize";
+    handle.addEventListener("pointerdown",startBasisDrag);
+    group.appendChild(handle);
   }
   function renderControls() {
     $("slabCount").textContent=`${positions.length} slab${positions.length===1?"":"s"}`;
@@ -208,28 +214,39 @@
 
   // Pointer-based drag interaction, including touch screens.
   let drag=null;
-  function pointerToSvgX(event) {
+  function pointerToSvg(event) {
     const svg=$("diagram"), point=svg.createSVGPoint();
     point.x=event.clientX; point.y=event.clientY;
-    return point.matrixTransform(svg.getScreenCTM().inverse()).x-400;
+    return point.matrixTransform(svg.getScreenCTM().inverse());
   }
-  function startDrag(event) {
+  function startSlabDrag(event) {
     event.preventDefault();
     const i=Number(event.currentTarget.dataset.index);
-    drag={index:i, pointerId:event.pointerId};
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    drag={kind:"slab",index:i};
+    window.addEventListener("pointermove",moveDrag);
+    window.addEventListener("pointerup",endDrag,{once:true});
+  }
+  function startBasisDrag(event) {
+    event.preventDefault();
+    drag={kind:"basis"};
     window.addEventListener("pointermove",moveDrag);
     window.addEventListener("pointerup",endDrag,{once:true});
   }
   function moveDrag(event) {
     if(!drag)return;
+    const pt=pointerToSvg(event);
+    if(drag.kind==="basis") {
+      // SVG y increases downward; basis height increases as its chord moves up.
+      const newH=clamp(Math.round(R-(pt.y-400)),1,789);
+      height=newH; $("basisHeight").value=String(height); update();
+      return;
+    }
     const i=drag.index, c=chordHalf();
     const low=-c+T/2, high=c-T/2;
-    let x=clamp(pointerToSvgX(event),low,high);
+    let x=clamp(pt.x-400,low,high);
     const others=positions.filter((_,j)=>j!==i && Number.isFinite(positions[j]));
-    // Keep a dragged slab from overlapping its neighbours.
     for(const other of others) {
-      if(Math.abs(x-other)<T) x = x<other ? other-T : other+T;
+      if(Math.abs(x-other)<T) x=x<other?other-T:other+T;
     }
     x=clamp(x,low,high);
     if(others.every(other=>Math.abs(x-other)>=T-1e-7)) {
